@@ -59,7 +59,16 @@ func TestTarget(t *testing.T) {
 	}
 	heater = heaters[0]
 	targetPath = filepath.Join(t.TempDir(), "target")
-	target, lastSet = 0, time.Time{}
+	target, lastSet, shown = 0, time.Time{}, 0
+
+	get := func() (int, string) {
+		w := httptest.NewRecorder()
+		serveTarget(w, httptest.NewRequest("GET", "/target", nil))
+		return w.Code, w.Body.String()
+	}
+	if code, _ := get(); code != http.StatusServiceUnavailable {
+		t.Fatalf("GET /target before a reading: %d", code)
+	}
 
 	poll := func() float64 {
 		if err := heater.Update(); err != nil {
@@ -72,6 +81,9 @@ func TestTarget(t *testing.T) {
 	if got := poll(); got != 22 || fake.nSets() != 0 {
 		t.Fatalf("no target: reported %v, %d sets", got, fake.nSets())
 	}
+	if code, body := get(); code != 200 || body != "22\n" {
+		t.Fatalf("GET /target without target: %d %q", code, body)
+	}
 
 	// HomeKit sets 20.5: sent to the gateway as (20.5-5)*10.
 	setTarget(20.5)
@@ -82,6 +94,9 @@ func TestTarget(t *testing.T) {
 	// Not arrived yet: report the target, don't resend within the interval.
 	if got := poll(); got != 20.5 || fake.nSets() != 1 {
 		t.Fatalf("pending: reported %v, %d sets", got, fake.nSets())
+	}
+	if code, body := get(); code != 200 || body != "20.5\n" {
+		t.Fatalf("GET /target: %d %q", code, body)
 	}
 
 	// Arrived, rounded down to 20: no correction, even after the interval.

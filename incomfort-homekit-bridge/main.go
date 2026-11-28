@@ -5,6 +5,7 @@ import (
 	"flag"
 	"log"
 	"math"
+	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
@@ -35,6 +36,7 @@ var (
 	target     float64 // last target set via HomeKit; 0 if none yet
 	targetPath string  // where target is kept across restarts
 	lastSet    time.Time
+	shown      float64 // the target HomeKit shows; 0 until the first reading
 )
 
 func loadTarget() {
@@ -86,6 +88,7 @@ func checkTarget() float64 {
 
 	setpoint := float64(heater.Setpoint)
 	if target == 0 {
+		shown = setpoint
 		return setpoint
 	}
 
@@ -96,7 +99,22 @@ func checkTarget() float64 {
 			setpoint, target)
 		sendLocked(target)
 	}
+	shown = target
 	return target
+}
+
+// Serves GET /target: the target HomeKit shows, as a plain number, for
+// others that follow it (such as the radiator knobs).
+func serveTarget(w http.ResponseWriter, r *http.Request) {
+	targetMux.Lock()
+	t := shown
+	targetMux.Unlock()
+	if t == 0 {
+		http.Error(w, "no target yet", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain")
+	w.Write([]byte(strconv.FormatFloat(t, 'f', -1, 64) + "\n"))
 }
 
 func Update() {
@@ -137,6 +155,7 @@ func main() {
 		addr        string
 		storagePath string
 		ifacesRaw   string
+		httpListen  string
 	)
 
 	flag.StringVar(&pin, "pin", "00102003", "pincode")
@@ -144,6 +163,7 @@ func main() {
 	flag.StringVar(&host, "host", "", "hostname of incomfort LAN2RF bridge")
 	flag.StringVar(&storagePath, "db", "./db", "path to local storage")
 	flag.StringVar(&ifacesRaw, "ifaces", "", "comma-separated list of interfaces to advertise on")
+	flag.StringVar(&httpListen, "http-listen", "", "address to serve GET /target on (empty: don't)")
 	flag.StringVar(&targetPath, "target", "./target", "file to keep the target temperature in")
 
 	flag.Parse()
@@ -188,6 +208,14 @@ func main() {
 	}()
 
 	Update()
+
+	if httpListen != "" {
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /target", serveTarget)
+		go func() {
+			log.Fatal(http.ListenAndServe(httpListen, mux))
+		}()
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 
