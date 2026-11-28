@@ -87,6 +87,9 @@ func TestTarget(t *testing.T) {
 
 	// HomeKit sets 20.5: sent to the gateway as (20.5-5)*10.
 	setTarget(20.5)
+	if code, body := get(); code != 200 || body != "20.5\n" {
+		t.Fatalf("GET /target right after setTarget: %d %q", code, body)
+	}
 	if fake.nSets() != 1 || fake.sets[0] != 155 {
 		t.Fatalf("setTarget: sets %v", fake.sets)
 	}

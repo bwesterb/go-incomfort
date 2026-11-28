@@ -63,6 +63,7 @@ func setTarget(temp float64) {
 	defer targetMux.Unlock()
 
 	target = temp
+	shown = temp
 	err := os.WriteFile(targetPath,
 		[]byte(strconv.FormatFloat(temp, 'f', -1, 64)+"\n"), 0644)
 	if err != nil {
